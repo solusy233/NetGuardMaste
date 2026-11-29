@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QJsonObject>
+#include <QMetaType>
 #include <QString>
 
 namespace netguard {
@@ -61,3 +62,5 @@ QByteArray makeAdminExitRequest(const QString& password);
 } // namespace ipc
 
 } // namespace netguard
+
+Q_DECLARE_METATYPE(netguard::NetworkState)

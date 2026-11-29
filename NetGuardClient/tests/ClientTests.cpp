@@ -43,6 +43,7 @@ class ClientTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     void testCryptoAndReplay();
     void testConfigLoadSave();
     void testStateMachineFailOpenAndLease();
@@ -53,6 +54,11 @@ private slots:
     void testIpcServerAndClient();
     void testUiRendersYunoAssets();
 };
+
+void ClientTests::initTestCase() {
+    qRegisterMetaType<netguard::NetworkState>("netguard::NetworkState");
+    qRegisterMetaType<netguard::NetworkState>("NetworkState");
+}
 
 void ClientTests::testCryptoAndReplay() {
     QJsonObject p1{{QStringLiteral("b"), 2}, {QStringLiteral("a"), 1}};

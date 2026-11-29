@@ -120,12 +120,20 @@ jobs:
           & ".\build-client\ClientTests.exe" -o "build-client\client_tests.txt,txt"
           $clientRc = $LASTEXITCODE
           Get-Content "build-client\client_tests.txt"
-          if ($clientRc -ne 0) { exit $clientRc }
+          if ($clientRc -ne 0) {
+            $msg = ((Get-Content "build-client\client_tests.txt" -Tail 15) -join " | ")
+            Write-Host "::error::$msg"
+            exit $clientRc
+          }
 
           & ".\build-master\MasterTests.exe" -o "build-master\master_tests.txt,txt"
           $masterRc = $LASTEXITCODE
           Get-Content "build-master\master_tests.txt"
-          if ($masterRc -ne 0) { exit $masterRc }
+          if ($masterRc -ne 0) {
+            $msg = ((Get-Content "build-master\master_tests.txt" -Tail 15) -join " | ")
+            Write-Host "::error::$msg"
+            exit $masterRc
+          }
 
       - name: Package Portable Win7 x64 Bundles
         shell: pwsh
