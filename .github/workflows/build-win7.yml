@@ -16,30 +16,38 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Qt 5.15.2 (win64_mingw81) & MinGW 8.1.0
-        uses: jurplel/install-qt-action@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
         with:
-          version: '5.15.2'
-          host: 'windows'
-          target: 'desktop'
-          arch: 'win64_mingw81'
-          tools: 'tools_mingw,8.1.0-1-202004170606,qt.tools.win64_mingw810'
-          set-env: 'true'
+          python-version: '3.12'
+
+      - name: Cache Qt 5.15.2 & MinGW 8.1.0
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\Qt515
+          key: qt-5.15.2-win64-mingw81-v1
+
+      - name: Install Qt 5.15.2 (win64_mingw81) & MinGW 8.1.0
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip aqtinstall
+          aqt install-qt -O C:\Qt515 windows desktop 5.15.2 win64_mingw81
+          aqt install-tool -O C:\Qt515 windows desktop tools_mingw qt.tools.win64_mingw810
 
       - name: Configure Toolchain Paths
         shell: pwsh
         run: |
-          $qmake = (Get-Command qmake.exe -ErrorAction Stop).Source
-          $qtBin = Split-Path $qmake
-          $qtRoot = Split-Path $qtBin
-          $qtBase = Split-Path (Split-Path $qtRoot)
-          $mingwGxx = Get-ChildItem -Path (Join-Path $qtBase "Tools") -Filter "g++.exe" -Recurse -ErrorAction SilentlyContinue |
-                      Where-Object { $_.FullName -match "mingw810_64\\bin\\g\+\+\.exe$" } |
-                      Select-Object -First 1 -ExpandProperty FullName
-          if (-not $mingwGxx) {
-            $mingwGxx = (Get-Command g++.exe -ErrorAction Stop).Source
+          $qtRoot = "C:\Qt515\5.15.2\mingw81_64"
+          $qtBin = Join-Path $qtRoot "bin"
+          $mingwBin = (Get-ChildItem -Path "C:\Qt515\Tools" -Filter "g++.exe" -Recurse | Select-Object -First 1).DirectoryName
+          if (-not (Test-Path (Join-Path $qtBin "qmake.exe"))) {
+            throw "qmake.exe not found under $qtBin"
           }
-          $mingwBin = Split-Path $mingwGxx
+          if (-not $mingwBin -or -not (Test-Path (Join-Path $mingwBin "g++.exe"))) {
+            throw "MinGW g++.exe not found under C:\Qt515\Tools"
+          }
           Write-Host "QT_ROOT=$qtRoot"
           Write-Host "QT_BIN=$qtBin"
           Write-Host "MINGW_BIN=$mingwBin"
@@ -83,10 +91,15 @@ jobs:
           $env:PATH = "$env:QT_BIN;$env:MINGW_BIN;$env:PATH"
           $env:QT_PLUGIN_PATH = Join-Path $env:QT_ROOT "plugins"
           $env:QT_QPA_PLATFORM = "offscreen"
-          & ".\build-client\ClientTests.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ".\build-master\MasterTests.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ".\build-client\ClientTests.exe" -o "build-client\client_tests.txt,txt"
+          $clientRc = $LASTEXITCODE
+          Get-Content "build-client\client_tests.txt"
+          if ($clientRc -ne 0) { exit $clientRc }
+
+          & ".\build-master\MasterTests.exe" -o "build-master\master_tests.txt,txt"
+          $masterRc = $LASTEXITCODE
+          Get-Content "build-master\master_tests.txt"
+          if ($masterRc -ne 0) { exit $masterRc }
 
       - name: Package Portable Win7 x64 Bundles
         shell: pwsh
