@@ -16,10 +16,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.12 & Ninja
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Install Ninja Build Tool
+        shell: pwsh
+        run: python -m pip install --upgrade ninja
 
       - name: Cache Qt 5.15.2 & MinGW 8.1.0
         id: qt-cache
@@ -32,7 +36,7 @@ jobs:
         if: steps.qt-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          python -m pip install --upgrade pip aqtinstall
+          python -m pip install --upgrade aqtinstall
           aqt install-qt -O C:\Qt515 windows desktop 5.15.2 win64_mingw81
           aqt install-tool -O C:\Qt515 windows desktop tools_mingw qt.tools.win64_mingw810
 
@@ -62,28 +66,50 @@ jobs:
         run: |
           $gcc = Join-Path $env:MINGW_BIN "gcc.exe"
           $gxx = Join-Path $env:MINGW_BIN "g++.exe"
-          $make = Join-Path $env:MINGW_BIN "mingw32-make.exe"
-          cmake -S NetGuardClient -B build-client -G "MinGW Makefiles" `
+          $ninja = (Get-Command ninja.exe -ErrorAction Stop).Source
+          $logFile = "build-client.log"
+          cmake -S NetGuardClient -B build-client -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT" `
             -DCMAKE_C_COMPILER="$gcc" `
             -DCMAKE_CXX_COMPILER="$gxx" `
-            -DCMAKE_MAKE_PROGRAM="$make"
-          cmake --build build-client -j 4
+            -DCMAKE_MAKE_PROGRAM="$ninja" 2>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) {
+            $msg = ((Get-Content $logFile -Tail 20) -join " | ")
+            Write-Host "::error::$msg"
+            exit $LASTEXITCODE
+          }
+          cmake --build build-client 2>&1 | Tee-Object -FilePath $logFile -Append
+          if ($LASTEXITCODE -ne 0) {
+            $msg = ((Get-Content $logFile -Tail 25) -join " | ")
+            Write-Host "::error::$msg"
+            exit $LASTEXITCODE
+          }
 
       - name: Configure & Build NetGuardMaster (Qt 5.15.2)
         shell: pwsh
         run: |
           $gcc = Join-Path $env:MINGW_BIN "gcc.exe"
           $gxx = Join-Path $env:MINGW_BIN "g++.exe"
-          $make = Join-Path $env:MINGW_BIN "mingw32-make.exe"
-          cmake -S NetGuardMaster -B build-master -G "MinGW Makefiles" `
+          $ninja = (Get-Command ninja.exe -ErrorAction Stop).Source
+          $logFile = "build-master.log"
+          cmake -S NetGuardMaster -B build-master -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT" `
             -DCMAKE_C_COMPILER="$gcc" `
             -DCMAKE_CXX_COMPILER="$gxx" `
-            -DCMAKE_MAKE_PROGRAM="$make"
-          cmake --build build-master -j 4
+            -DCMAKE_MAKE_PROGRAM="$ninja" 2>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) {
+            $msg = ((Get-Content $logFile -Tail 20) -join " | ")
+            Write-Host "::error::$msg"
+            exit $LASTEXITCODE
+          }
+          cmake --build build-master 2>&1 | Tee-Object -FilePath $logFile -Append
+          if ($LASTEXITCODE -ne 0) {
+            $msg = ((Get-Content $logFile -Tail 25) -join " | ")
+            Write-Host "::error::$msg"
+            exit $LASTEXITCODE
+          }
 
       - name: Run Unit Tests (ClientTests & MasterTests)
         shell: pwsh
