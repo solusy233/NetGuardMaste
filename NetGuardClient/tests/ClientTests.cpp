@@ -336,6 +336,7 @@ void ClientTests::testIpcServerAndClient() {
 void ClientTests::testUiRendersYunoAssets() {
     QVERIFY(!QPixmap(QStringLiteral(":/assets/yuno_open.png")).isNull());
     QVERIFY(!QPixmap(QStringLiteral(":/assets/yuno_blocked.png")).isNull());
+    QVERIFY(!QPixmap(QStringLiteral(":/assets/school_badge.png")).isNull());
 
     IpcClient ipc;
     TrayAndWindow win(&ipc);

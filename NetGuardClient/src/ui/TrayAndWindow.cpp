@@ -74,8 +74,8 @@ TrayAndWindow::TrayAndWindow(IpcClient* ipc, QWidget* parent)
 }
 
 void TrayAndWindow::setupUi() {
-    setWindowTitle(QStringLiteral("微机室网络助手 // NetGuard"));
-    setFixedSize(476, 565);
+    setWindowTitle(QStringLiteral("安阳市第二中学 微机室网络助手 // NetGuard"));
+    setFixedSize(476, 575);
     setWindowIcon(createTrayAvatarIcon(NetworkState::Open));
 
     setStyleSheet(QStringLiteral(
@@ -114,21 +114,42 @@ void TrayAndWindow::setupUi() {
     root->setContentsMargins(18, 16, 18, 14);
     root->setSpacing(12);
 
-    // Header
+    // Header with School Badge
     auto* headerRow = new QHBoxLayout();
-    auto* brandTag = new QLabel(QStringLiteral("COMPUTER LAB NETWORK GUARD"), central);
-    brandTag->setStyleSheet(QStringLiteral(
-        "font-size: 10px; font-weight: bold; letter-spacing: 0.4px; color: #5B6EE1; "
-        "background-color: #EEF2FF; border: 1px solid #D8E0FA; "
-        "border-radius: 6px; padding: 4px 8px;"
+    headerRow->setSpacing(8);
+
+    auto* schoolPill = new QFrame(central);
+    schoolPill->setStyleSheet(QStringLiteral(
+        "QFrame { background-color: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 8px; }"
     ));
+    auto* pillLayout = new QHBoxLayout(schoolPill);
+    pillLayout->setContentsMargins(6, 3, 10, 3);
+    pillLayout->setSpacing(6);
+
+    auto* badgeIcon = new QLabel(schoolPill);
+    badgeIcon->setFixedSize(22, 22);
+    const QPixmap badgeRaw(QStringLiteral(":/assets/school_badge.png"));
+    if (!badgeRaw.isNull()) {
+        const qreal dpr = badgeIcon->devicePixelRatioF();
+        QPixmap badgeScaled = badgeRaw.scaled(QSize(22, 22) * dpr, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        badgeScaled.setDevicePixelRatio(dpr);
+        badgeIcon->setPixmap(badgeScaled);
+    }
+
+    auto* brandTag = new QLabel(QStringLiteral("安阳市第二中学 · 微机室网络助手"), schoolPill);
+    brandTag->setStyleSheet(QStringLiteral(
+        "font-size: 11px; font-weight: bold; color: #1E3A8A; border: none; background: transparent;"
+    ));
+    pillLayout->addWidget(badgeIcon);
+    pillLayout->addWidget(brandTag);
+
     auto* hostTag = new QLabel(localHostAndIpLabel(), central);
     hostTag->setToolTip(localHostAndIpLabel());
     hostTag->setStyleSheet(QStringLiteral(
         "font-size: 10px; color: #64748B; background-color: #FFFFFF; "
         "border: 1px solid #E2E7F0; border-radius: 6px; padding: 4px 8px;"
     ));
-    headerRow->addWidget(brandTag);
+    headerRow->addWidget(schoolPill);
     headerRow->addStretch();
     headerRow->addWidget(hostTag);
 

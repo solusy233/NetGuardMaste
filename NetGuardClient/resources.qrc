@@ -2,5 +2,6 @@
     <qresource prefix="/">
         <file>assets/yuno_open.png</file>
         <file>assets/yuno_blocked.png</file>
+        <file>assets/school_badge.png</file>
     </qresource>
 </RCC>

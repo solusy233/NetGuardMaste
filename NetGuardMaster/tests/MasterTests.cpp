@@ -183,6 +183,7 @@ void MasterTests::testMasterUiRendersYunoAssets() {
     QVERIFY(!QPixmap(QStringLiteral(":/assets/yuno_master.png")).isNull());
     QVERIFY(!QPixmap(QStringLiteral(":/assets/yuno_open.png")).isNull());
     QVERIFY(!QPixmap(QStringLiteral(":/assets/yuno_blocked.png")).isNull());
+    QVERIFY(!QPixmap(QStringLiteral(":/assets/school_badge.png")).isNull());
 
     AppConfig cfg;
     cfg.masterPort = 18089;

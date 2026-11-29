@@ -71,7 +71,7 @@ MasterWindow::MasterWindow(const AppConfig& defaults, QWidget* parent)
 }
 
 void MasterWindow::setupUi(const AppConfig& defaults) {
-    setWindowTitle(QStringLiteral("微机室网络管控台 // NetGuard Master"));
+    setWindowTitle(QStringLiteral("安阳市第二中学 微机室网络管控台 // NetGuard Master"));
     resize(1060, 700);
     setMinimumSize(940, 600);
     setWindowIcon(createMasterIcon());
@@ -224,8 +224,19 @@ void MasterWindow::setupUi(const AppConfig& defaults) {
 
     auto* titleCol = new QVBoxLayout();
     titleCol->setSpacing(8);
-    auto* titleLbl = new QLabel(QStringLiteral("微机室网络管控台"), heroCard);
-    titleLbl->setStyleSheet(QStringLiteral("font-size: 21px; font-weight: bold; color: #1E2538;"));
+
+    auto* titleRow = new QHBoxLayout();
+    titleRow->setSpacing(10);
+    auto* schoolBadgeLbl = new QLabel(heroCard);
+    schoolBadgeLbl->setFixedSize(34, 34);
+    setPixmapHiDpi(schoolBadgeLbl, QPixmap(QStringLiteral(":/assets/school_badge.png")), 34);
+
+    auto* titleLbl = new QLabel(QStringLiteral("安阳市第二中学 · 微机室网络管控台"), heroCard);
+    titleLbl->setStyleSheet(QStringLiteral("font-size: 20px; font-weight: bold; color: #1E2538;"));
+    titleRow->addWidget(schoolBadgeLbl);
+    titleRow->addWidget(titleLbl);
+    titleRow->addStretch();
+
     auto* subLbl = new QLabel(QStringLiteral("默认允许全机房正常联网，课堂或测试期间可一键切换离线模式。"), heroCard);
     subLbl->setWordWrap(true);
     subLbl->setStyleSheet(QStringLiteral("font-size: 13px; color: #64708A;"));
@@ -260,7 +271,7 @@ void MasterWindow::setupUi(const AppConfig& defaults) {
     badgeRow->addStretch();
 
     titleCol->addStretch();
-    titleCol->addWidget(titleLbl);
+    titleCol->addLayout(titleRow);
     titleCol->addWidget(subLbl);
     titleCol->addLayout(badgeRow);
     titleCol->addStretch();
