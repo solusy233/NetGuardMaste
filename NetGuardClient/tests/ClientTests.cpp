@@ -202,7 +202,7 @@ void ClientTests::testFakeTcpAcceptFallsBackToUdpDiscovery() {
     QTcpServer realMaster;
     QVERIFY(realMaster.listen(QHostAddress::LocalHost, 0));
     QUdpSocket masterUdp;
-    QVERIFY(masterUdp.bind(QHostAddress::LocalHost, 0));
+    QVERIFY(masterUdp.bind(QHostAddress(QHostAddress::LocalHost), 0));
 
     const QString psk = QStringLiteral("tun-fallback-psk");
     connect(&masterUdp, &QUdpSocket::readyRead, &masterUdp, [&]() {
@@ -351,7 +351,7 @@ void ClientTests::testProbeMasterByIp() {
     responder.moveToThread(&worker);
     QMetaObject::invokeMethod(&responder, [&]() {
         auto* sock = new QUdpSocket(&responder);
-        if (!sock->bind(QHostAddress::LocalHost, 0)) return;
+        if (!sock->bind(QHostAddress(QHostAddress::LocalHost), 0)) return;
         udpPort = sock->localPort();
         QObject::connect(sock, &QUdpSocket::readyRead, sock, [sock, psk, fakeTcpPort]() {
             while (sock->hasPendingDatagrams()) {

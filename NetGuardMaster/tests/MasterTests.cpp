@@ -30,7 +30,7 @@ void MasterTests::testUdpDiscoveryAndTcpPolicy() {
 
     // Verify signed UDP discovery reply contains only port
     QUdpSocket udp;
-    QVERIFY(udp.bind(QHostAddress::LocalHost, 0));
+    QVERIFY(udp.bind(QHostAddress(QHostAddress::LocalHost), 0));
     const ControlMessage probe = ControlMessage::createSigned(
         QStringLiteral("DISCOVER"),
         QJsonObject{{QStringLiteral("client_host"), QStringLiteral("TEST-PC")}},
