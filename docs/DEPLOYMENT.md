@@ -61,3 +61,17 @@ NetGuardClient.exe --find-ip 192.168.0.102
 - 若学生机开启了代理软件的 TUN 虚拟网卡（如 `198.18.0.1`），客户端会自动识别未完成签名 `HELLO` 握手的假连接并屏蔽 60 秒，随后改用 UDP 发现连接真实主控机。
 - 跨 VLAN 无法使用 UDP 广播时，可在 `config.json` 配置真实主控 IP `static_master_host`，或启动服务时传入 `--master-ip <主控IP>`。
 - 在 `NetGuardMaster` 顶部的 **IP 查找栏** 中支持直接输入单个 IP（`192.168.0.102`）、IP 片段（`.102`）或 CIDR 网段（`192.168.0.0/24`）快速筛选并对匹配机器批量禁用/放行。
+
+---
+
+## 4. Windows 7 SP1 兼容部署说明
+
+1. **必须使用 Qt 5.15.2 构造成品**：Qt 6.x 官方二进制依赖 Windows 8+ 的 `WaitOnAddress` (`api-ms-win-core-synch-l1-2-0.dll`)，在 Windows 7 上无法启动。本工程的 `CMakeLists.txt` 已同时支持 Qt 5 与 Qt 6，并在检测到 Qt 5 时自动开启 `_WIN32_WINNT=0x0601` (Win7) 与 HiDPI 兼容属性。
+2. **获取 Win7 免配置压缩包**：
+   - 推送代码至 GitHub 后，Workflow [`.github/workflows/build-win7.yml`](file:///.github/workflows/build-win7.yml) 会自动使用 `Qt 5.15.2 (win64_mingw81)` 编译、运行全部单元测试并打包上传 `NetGuard-Win7-SP1-x64` 构建产物：
+     - `NetGuardClient-Win7-x64.zip`（学生端，已含 Qt5 DLL 与 MinGW 运行时）
+     - `NetGuardMaster-Win7-x64.zip`（教师主控端，已含 Qt5 DLL 与 MinGW 运行时）
+   - MinGW 8.1.0 直接链接系统自带 `msvcrt.dll`，在 **Windows 7 SP1 (x64)** 机房机器上解压即可运行，无需额外安装 VC++ 运行库。
+3. **机房 Win7 系统注意事项**：
+   - 请确认机房系统已安装 **Windows 7 SP1**（32 位系统需改用 Qt 5.15.2 `win32_mingw81` 重新编译）。
+   - 如果机房同时跑在老旧 Win7 与新装 Win10/Win11 混合机房中，Win7 构建产物（Qt 5.15.2）**同样可以在 Windows 10 / 11 上正常运行**，整套机房可统一分发 Win7 兼容包，协议完全互通。

@@ -1,6 +1,6 @@
-# 安阳市第二中学微机室网络管控系统 (NetGuard Qt6 C++)
+# 安阳市第二中学微机室网络管控系统 (NetGuard Qt C++)
 
-一套面向 Windows 学校微机室场景的轻量级网络管控系统，由两个独立的 Qt6 C++ CMake 工程组成：
+一套面向 Windows 学校微机室场景的轻量级网络管控系统，由两个独立的 Qt C++（兼容 Qt 6 与 Qt 5.15.2 / Windows 7 SP1）CMake 工程组成：
 
 - **`NetGuardClient`（学生机被控端）**：单可执行文件双进程隔离架构（`--service` 运行于 Session 0 `SYSTEM` 权限，`--ui` 运行于活动用户桌面标准权限），遵循 **默认放行（Fail-Open）** 原则。
 - **`NetGuardMaster`（教师机主控台）**：提供全局一键断/通网、单机独立控制、按网络 IP / CIDR 网段实时检索与批量管控、心跳租约续期与彩色语义日志。
@@ -49,9 +49,10 @@
 │   │   ├── common/
 │   │   └── master/          # MasterServer, MasterWindow, master_main.cpp
 │   └── tests/MasterTests.cpp
+├── .github/workflows/       # Windows 7 SP1 x64 (Qt 5.15.2 MinGW 8.1) 自动构建流水线
 └── docs/
     ├── ARCHITECTURE.md      # 架构设计、状态机与通信协议契约
-    └── DEPLOYMENT.md        # 机房部署、服务注册与排障指南
+    └── DEPLOYMENT.md        # 机房部署、服务注册、Win7 兼容与排障指南
 ```
 
 ---
@@ -59,22 +60,35 @@
 ## 构建与测试
 
 ### 环境要求
-- Windows 10 / 11 (x64)
-- Qt 6.5+（已验证 Qt 6.9.1 MinGW 64-bit，需包含 `Core`、`Network`、`Widgets`、`Test`）
-- CMake 3.21+、Ninja、MinGW GCC 13+（或 MSVC 2022）
+- **Windows 10 / 11 (x64)**：推荐 Qt 6.5+（已验证 Qt 6.9.1 MinGW 64-bit，需包含 `Core`、`Network`、`Widgets`、`Test`）+ CMake 3.21+ + Ninja / MinGW
+- **Windows 7 SP1 (x64) 兼容构建**：需使用 **Qt 5.15.2 (`win64_mingw81` / MinGW 8.1.0)**（Qt 6 运行库依赖 Win8+ 的 `WaitOnAddress` API，无法在 Win7 启动；仓库 CMake 已自动针对 Qt 5 启用 `_WIN32_WINNT=0x0601` 兼容目标并内置 [`.github/workflows/build-win7.yml`](file:///.github/workflows/build-win7.yml)）
+
+> **不想本地装 Qt 5.15.2？** 直接在 GitHub 仓库的 **Actions → Build Windows 7 SP1 x64 (Qt 5.15.2)** 中下载构建成品 `NetGuard-Win7-SP1-x64`（内含便携免安装版 `NetGuardClient-Win7-x64.zip` 与 `NetGuardMaster-Win7-x64.zip`）。
 
 ### 编译被控端 (`NetGuardClient`)
 ```powershell
+# Windows 10/11 (Qt 6)
 cmake -S NetGuardClient -B NetGuardClient/build -G Ninja -DCMAKE_PREFIX_PATH="C:/Qt/6.9.1/mingw_64"
 cmake --build NetGuardClient/build
 ctest --test-dir NetGuardClient/build --output-on-failure
+
+# Windows 7 SP1 兼容包 (Qt 5.15.2 MinGW 8.1)
+cmake -S NetGuardClient -B NetGuardClient/build-win7 -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="C:/Qt/5.15.2/mingw81_64"
+cmake --build NetGuardClient/build-win7 -j 4
+ctest --test-dir NetGuardClient/build-win7 --output-on-failure
 ```
 
 ### 编译主控端 (`NetGuardMaster`)
 ```powershell
+# Windows 10/11 (Qt 6)
 cmake -S NetGuardMaster -B NetGuardMaster/build -G Ninja -DCMAKE_PREFIX_PATH="C:/Qt/6.9.1/mingw_64"
 cmake --build NetGuardMaster/build
 ctest --test-dir NetGuardMaster/build --output-on-failure
+
+# Windows 7 SP1 兼容包 (Qt 5.15.2 MinGW 8.1)
+cmake -S NetGuardMaster -B NetGuardMaster/build-win7 -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="C:/Qt/5.15.2/mingw81_64"
+cmake --build NetGuardMaster/build-win7 -j 4
+ctest --test-dir NetGuardMaster/build-win7 --output-on-failure
 ```
 
 ---

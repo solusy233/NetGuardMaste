@@ -6,6 +6,7 @@
 #include <QDebug>
 #include <QSysInfo>
 #include <QUuid>
+#include <QVariant>
 
 namespace netguard {
 
@@ -185,7 +186,8 @@ void MasterLink::handleIncomingMessage(const ControlMessage& msg) {
             replyTo == m_lastHelloNonce &&
             m_replayGuard.checkAndRecord(msg.nonce, localNow) &&
             Crypto::verifyHmacHex(m_config.pskHmac, msg.type, msg.ts, msg.nonce, msg.payload, msg.sig)) {
-            const qint64 masterTs = msg.payload.value(QStringLiteral("master_ts")).toInteger(msg.ts);
+            const QJsonValue tsVal = msg.payload.value(QStringLiteral("master_ts"));
+            const qint64 masterTs = (tsVal.isUndefined() || tsVal.isNull()) ? msg.ts : tsVal.toVariant().toLongLong();
             m_timeOffsetSec = masterTs - localNow;
             qInfo() << "Synchronized clock offset with Master:" << m_timeOffsetSec << "s";
             sendHello();

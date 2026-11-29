@@ -6,6 +6,7 @@
 #include <QIODevice>
 #include <QJsonDocument>
 #include <QUuid>
+#include <QVariant>
 
 namespace netguard {
 
@@ -68,7 +69,7 @@ bool ControlMessage::fromJsonBytes(const QByteArray& data, ControlMessage* out) 
     }
     const QJsonObject obj = doc.object();
     out->type = obj.value(QStringLiteral("type")).toString();
-    out->ts = obj.value(QStringLiteral("ts")).toInteger();
+    out->ts = obj.value(QStringLiteral("ts")).toVariant().toLongLong();
     out->nonce = obj.value(QStringLiteral("nonce")).toString();
     out->payload = obj.value(QStringLiteral("payload")).toObject();
     out->sig = obj.value(QStringLiteral("sig")).toString();

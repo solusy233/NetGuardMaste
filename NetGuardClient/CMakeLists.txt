@@ -7,7 +7,10 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Network Widgets Test)
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Network Widgets Test)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Network Widgets Test)
+
+add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 set(CLIENT_CORE_SOURCES
     src/common/Config.h
@@ -44,11 +47,19 @@ set(CLIENT_CORE_SOURCES
 
 add_library(netguard_client_core STATIC ${CLIENT_CORE_SOURCES})
 target_include_directories(netguard_client_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_compile_definitions(netguard_client_core PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_definitions(netguard_client_core PUBLIC
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    $<$<EQUAL:${QT_VERSION_MAJOR},5>:_WIN32_WINNT=0x0601>
+    $<$<EQUAL:${QT_VERSION_MAJOR},5>:WINVER=0x0601>
+    $<$<EQUAL:${QT_VERSION_MAJOR},5>:NTDDI_VERSION=0x06010000>
+)
 target_link_libraries(netguard_client_core PUBLIC
-    Qt6::Core
-    Qt6::Network
-    Qt6::Widgets
+    Qt${QT_VERSION_MAJOR}::Core
+    Qt${QT_VERSION_MAJOR}::Network
+    Qt${QT_VERSION_MAJOR}::Widgets
     advapi32
     wtsapi32
     userenv
@@ -61,5 +72,5 @@ target_link_libraries(NetGuardClient PRIVATE netguard_client_core)
 
 enable_testing()
 add_executable(ClientTests tests/ClientTests.cpp resources.qrc)
-target_link_libraries(ClientTests PRIVATE netguard_client_core Qt6::Test)
+target_link_libraries(ClientTests PRIVATE netguard_client_core Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME ClientTests COMMAND ClientTests)
