@@ -19,6 +19,7 @@ private slots:
     void testUdpDiscoveryAndTcpPolicy();
     void testPerClientControl();
     void testIpFilterAndCidrSearch();
+    void testMasterClockSyncChallenge();
     void testMasterUiRendersYunoAssets();
 };
 
@@ -177,6 +178,44 @@ void MasterTests::testIpFilterAndCidrSearch() {
     QVERIFY(MasterServer::matchesFilter(a, QStringLiteral("192.168.10.0/24")));
     QVERIFY(!MasterServer::matchesFilter(b, QStringLiteral("192.168.10.0/24")));
     QVERIFY(MasterServer::matchesFilter(b, QStringLiteral("PC-02")));
+}
+
+void MasterTests::testMasterClockSyncChallenge() {
+    MasterServer master;
+    const QString psk = QStringLiteral("sync-psk");
+    QVERIFY(master.start(0, 0, psk, 120));
+
+    QTcpSocket client;
+    client.connectToHost(QHostAddress::LocalHost, master.tcpPort());
+    QVERIFY(client.waitForConnected(2000));
+
+    // Send HELLO with clock 2 hours behind
+    ControlMessage staleHello;
+    staleHello.type = QStringLiteral("HELLO");
+    staleHello.ts = QDateTime::currentSecsSinceEpoch() - 7200;
+    staleHello.nonce = QStringLiteral("stale-nonce-1");
+    staleHello.payload = QJsonObject{
+        {QStringLiteral("client_id"), QStringLiteral("CID-DRIFT")},
+        {QStringLiteral("hostname"), QStringLiteral("DRIFT-PC")},
+        {QStringLiteral("state"), QStringLiteral("OPEN")}
+    };
+    staleHello.sig = Crypto::computeHmacHex(psk, staleHello.type, staleHello.ts, staleHello.nonce, staleHello.payload);
+    client.write(staleHello.toFramedBytes());
+    client.flush();
+
+    FrameBuffer fb;
+    QByteArray frame;
+    QVERIFY(QTest::qWaitFor([&]() {
+        if (client.bytesAvailable() > 0) fb.append(client.readAll());
+        return fb.nextFrame(&frame);
+    }, 2000));
+
+    ControlMessage syncMsg;
+    QVERIFY(ControlMessage::fromJsonBytes(frame, &syncMsg));
+    QCOMPARE(syncMsg.type, QStringLiteral("TIME_SYNC"));
+    QCOMPARE(syncMsg.payload.value(QStringLiteral("reply_to_nonce")).toString(), QStringLiteral("stale-nonce-1"));
+
+    master.stop();
 }
 
 void MasterTests::testMasterUiRendersYunoAssets() {

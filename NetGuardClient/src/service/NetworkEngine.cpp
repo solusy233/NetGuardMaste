@@ -17,6 +17,7 @@ namespace netguard {
 namespace {
 constexpr const char* kEdgePolicyReg = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge";
 constexpr const char* kChromePolicyReg = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome";
+constexpr const char* kFirefoxDohPolicyReg = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Mozilla\\Firefox\\DNSOverHTTPS";
 constexpr const char* kTcpipInterfacesReg = "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces";
 constexpr const char* kTcpip6InterfacesReg = "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters\\Interfaces";
 
@@ -37,7 +38,7 @@ QList<WinNetworkEngine::AdapterInfo> WinNetworkEngine::enumerateActiveAdapters()
         buffer.resize(static_cast<int>(bufLen));
         ret = GetAdaptersAddresses(
             AF_UNSPEC,
-            GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST,
+            GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_INCLUDE_GATEWAYS,
             nullptr,
             reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data()),
             &bufLen
@@ -61,6 +62,7 @@ QList<WinNetworkEngine::AdapterInfo> WinNetworkEngine::enumerateActiveAdapters()
         info.ifIndex = aa->IfIndex;
         info.ipv6IfIndex = aa->Ipv6IfIndex;
         info.guid = QString::fromLatin1(aa->AdapterName);
+        info.hasGateway = (aa->FirstGatewayAddress != nullptr);
 
         for (PIP_ADAPTER_DNS_SERVER_ADDRESS dns = aa->FirstDnsServerAddress;
              dns != nullptr;
@@ -80,6 +82,10 @@ QList<WinNetworkEngine::AdapterInfo> WinNetworkEngine::enumerateActiveAdapters()
                 }
             }
         }
+        // Skip idle virtual/host-only adapters with neither gateway nor DNS unless already tracked in backup.
+        if (!info.hasGateway && info.currentIpv4Dns.isEmpty() && info.currentIpv6Dns.isEmpty() && !m_backups.contains(info.guid)) {
+            continue;
+        }
         result.append(info);
     }
 #endif
@@ -92,6 +98,7 @@ void WinNetworkEngine::snapshotAdapterIfNeeded(const AdapterInfo& info) {
     }
     AdapterDnsBackup backup;
     backup.ifIndex = info.ifIndex;
+    backup.ipv6IfIndex = info.ipv6IfIndex;
     backup.adapterGuid = info.guid;
     backup.ipv4Dhcp = !isStaticDnsConfiguredInReg(QString::fromLatin1(kTcpipInterfacesReg), info.guid);
     backup.ipv6Dhcp = !isStaticDnsConfiguredInReg(QString::fromLatin1(kTcpip6InterfacesReg), info.guid);
@@ -145,18 +152,21 @@ void WinNetworkEngine::restoreAdapter(const AdapterDnsBackup& backup) {
         }
     }
 
-    if (backup.ipv6Dhcp || backup.ipv6Dns.isEmpty()) {
-        runNetsh({
-            QStringLiteral("interface"), QStringLiteral("ipv6"), QStringLiteral("set"),
-            QStringLiteral("dnsservers"), QStringLiteral("name=%1").arg(backup.ifIndex),
-            QStringLiteral("dhcp")
-        });
-    } else if (!backup.ipv6Dns.isEmpty()) {
-        runNetsh({
-            QStringLiteral("interface"), QStringLiteral("ipv6"), QStringLiteral("set"),
-            QStringLiteral("dnsservers"), QStringLiteral("name=%1").arg(backup.ifIndex),
-            QStringLiteral("static"), backup.ipv6Dns.first(), QStringLiteral("validate=no")
-        });
+    const quint32 v6Idx = (backup.ipv6IfIndex != 0) ? backup.ipv6IfIndex : backup.ifIndex;
+    if (v6Idx != 0) {
+        if (backup.ipv6Dhcp || backup.ipv6Dns.isEmpty()) {
+            runNetsh({
+                QStringLiteral("interface"), QStringLiteral("ipv6"), QStringLiteral("set"),
+                QStringLiteral("dnsservers"), QStringLiteral("name=%1").arg(v6Idx),
+                QStringLiteral("dhcp")
+            });
+        } else {
+            runNetsh({
+                QStringLiteral("interface"), QStringLiteral("ipv6"), QStringLiteral("set"),
+                QStringLiteral("dnsservers"), QStringLiteral("name=%1").arg(v6Idx),
+                QStringLiteral("static"), backup.ipv6Dns.first(), QStringLiteral("validate=no")
+            });
+        }
     }
 }
 
@@ -172,6 +182,15 @@ void WinNetworkEngine::setBrowserDohDisabled(bool disabled) {
         } else {
             reg.remove(QStringLiteral("DnsOverHttpsMode"));
         }
+    }
+
+    QSettings firefoxDoh(QString::fromLatin1(kFirefoxDohPolicyReg), QSettings::NativeFormat);
+    if (disabled) {
+        firefoxDoh.setValue(QStringLiteral("Enabled"), 0);
+        firefoxDoh.setValue(QStringLiteral("Locked"), 1);
+    } else {
+        firefoxDoh.remove(QStringLiteral("Enabled"));
+        firefoxDoh.remove(QStringLiteral("Locked"));
     }
 }
 
@@ -189,6 +208,11 @@ void WinNetworkEngine::flushDnsCache() {
 
 bool WinNetworkEngine::runNetsh(const QStringList& args) {
     QProcess proc;
+#ifdef Q_OS_WIN
+    proc.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* cpArgs) {
+        cpArgs->flags |= CREATE_NO_WINDOW;
+    });
+#endif
     proc.start(QStringLiteral("netsh"), args);
     if (!proc.waitForFinished(5000)) {
         proc.kill();

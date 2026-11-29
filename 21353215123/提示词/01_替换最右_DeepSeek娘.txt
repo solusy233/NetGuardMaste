@@ -1,0 +1,27 @@
+【第 1 步】替换最右边（坐姿小模型）-> DeepSeek 娘（防贴纸感优化版）
+
+【上传图片（2 张）】
+- 图 1（底图）：底图\02_全员空白素体底图_无编号无穿帮.jpg（或 01_当前海报底图...）
+- 图 2（参考图）：参考图\DeepSeek娘_无字高清全身_Q版参考图.jpg
+
+==================================================
+【英文版 Prompt（推荐）】
+==================================================
+Using Image 1 as the base poster and Image 2 as the character design reference for DeepSeek-tan:
+
+Replace ONLY the rightmost sitting blank white chibi mannequin on the foreground desk with a 3D-feeling anime collectible figurine of DeepSeek-tan, keeping the remaining 3 blank chibi mannequins, all 8 background figures, the room, and the lighting strictly unchanged.
+
+CRITICAL integration & perspective rules (DO NOT paste Image 2 as a flat 2D sticker):
+1. Pose & 3/4 perspective: Keep the EXACT sitting 3/4 perspective and interactive direction of the original rightmost blank mannequin—she must sit firmly centered ON TOP OF the round transparent acrylic base (legs resting naturally on/over the base, NOT floating off the edge), with her body and head turned slightly toward the left to look happily at the other chibi figures and the foreground mannequin, raising her small hands gently toward them (not staring straight at the camera).
+2. Character design from Image 2: Long wavy blue-to-cyan gradient hair with ahoge, white frilly maid headband, dark-blue whale-fin head accessories with blue bow, cute blue whale tail resting naturally on the desk behind the base, dark-navy and white maid dress with white apron featuring a tiny blue whale emblem, white socks and dark Mary Jane shoes. No text or white borders.
+3. Lighting, shadow & lineart matching: Re-render her with the EXACT same soft anime line weight and warm cel-shading as Image 1—warm afternoon sunlight from the upper-left window hitting the left side of her hair, face, and skirt, with soft cool shadows on her right side and realistic contact shadows cast onto the acrylic base and dark wooden desk.
+
+==================================================
+【中文版 Prompt】
+==================================================
+以图 1 为海报底图，参考图 2 的蓝色鲸鱼女仆 Q 版角色（DeepSeek 娘），只替换前景桌面上【最右边坐在圆形透明亚克力底座上的空白 Q 版素体】，其余 3 个空白模型、上方 8 个人物和背景严格不变。
+
+【防贴纸感关键要求（禁止直接当成 2D 平面贴纸糊上去）】：
+1. 透视与互动朝向：完全沿用原最右空白素体的斜俯视 3/4 坐姿透视，稳稳坐在透明圆盘底座正中（不要悬空掉出底座边缘）；身体和头部微微转向左前方，开心地看向旁边的 Q 版同伴与前排大素体，伸出小手互动，不要正对镜头傻笑。
+2. 角色设定：蓝青渐变长卷发配呆毛、白色荷叶边女仆发箍、头两侧深蓝鲸鱼鳍发饰与蓝色蝴蝶结、身后自然垂落在桌面上的深蓝鲸鱼尾、深蓝白边女仆裙与带小鲸鱼图标的白色围裙、白袜小皮鞋。去掉任何字幕与白边。
+3. 光影与线条融合：使用和图 1 完全一致的柔和动画线条粗细与受光质感——左上方窗户照来的暖黄阳光打在她左侧头发、脸颊和裙摆上，右侧有柔和暗部，并在亚克力底座与木桌面上投出清晰的接触阴影。

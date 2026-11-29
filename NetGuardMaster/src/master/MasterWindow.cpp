@@ -1,5 +1,6 @@
 #include "master/MasterWindow.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
@@ -15,6 +16,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSet>
+#include <QSettings>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStyle>
@@ -56,12 +58,28 @@ QString masterLanIp() {
 }
 } // namespace
 
-MasterWindow::MasterWindow(const AppConfig& defaults, QWidget* parent)
+MasterWindow::MasterWindow(const AppConfig& defaults, bool persistSettings, QWidget* parent)
     : QMainWindow(parent)
+    , m_persistSettings(persistSettings)
     , m_masterPixmap(QStringLiteral(":/assets/yuno_master.png"))
     , m_openPixmap(QStringLiteral(":/assets/yuno_open.png"))
     , m_blockedPixmap(QStringLiteral(":/assets/yuno_blocked.png")) {
     setupUi(defaults);
+
+    if (m_persistSettings) {
+        QSettings ini(QCoreApplication::applicationDirPath() + QStringLiteral("/master_config.ini"), QSettings::IniFormat);
+        const int tcpPort = ini.value(QStringLiteral("tcp_port"), defaults.masterPort).toInt();
+        const int udpPort = ini.value(QStringLiteral("udp_port"), defaults.udpDiscoveryPort).toInt();
+        const int leaseSec = ini.value(QStringLiteral("lease_sec"), defaults.leaseTimeoutSec).toInt();
+        const QString psk = ini.value(QStringLiteral("psk_hmac"), defaults.pskHmac).toString();
+        const bool expanded = ini.value(QStringLiteral("settings_expanded"), true).toBool();
+        if (tcpPort > 0 && tcpPort <= 65535) m_tcpPortSpin->setValue(tcpPort);
+        if (udpPort > 0 && udpPort <= 65535) m_udpPortSpin->setValue(udpPort);
+        if (leaseSec >= 10 && leaseSec <= 3600) m_leaseSpin->setValue(leaseSec);
+        if (!psk.isEmpty()) m_pskEdit->setText(psk);
+        m_toggleSettingsBtn->setChecked(expanded);
+        onToggleSettings(expanded);
+    }
 
     connect(&m_server, &MasterServer::clientsChanged, this, &MasterWindow::refreshClientsTable);
     connect(&m_server, &MasterServer::policyChanged, this, &MasterWindow::updatePolicyUi);
@@ -465,9 +483,21 @@ QIcon MasterWindow::createMasterIcon() const {
     return QIcon(out);
 }
 
+void MasterWindow::saveSettings() {
+    if (!m_persistSettings) return;
+    QSettings ini(QCoreApplication::applicationDirPath() + QStringLiteral("/master_config.ini"), QSettings::IniFormat);
+    ini.setValue(QStringLiteral("tcp_port"), m_tcpPortSpin->value());
+    ini.setValue(QStringLiteral("udp_port"), m_udpPortSpin->value());
+    ini.setValue(QStringLiteral("lease_sec"), m_leaseSpin->value());
+    ini.setValue(QStringLiteral("psk_hmac"), m_pskEdit->text());
+    ini.setValue(QStringLiteral("settings_expanded"), m_toggleSettingsBtn->isChecked());
+    ini.sync();
+}
+
 void MasterWindow::onToggleSettings(bool visible) {
     m_configPanel->setVisible(visible);
     m_toggleSettingsBtn->setText(visible ? QStringLiteral("收起设置") : QStringLiteral("展开设置"));
+    saveSettings();
 }
 
 void MasterWindow::onToggleServer() {
@@ -494,6 +524,7 @@ void MasterWindow::onToggleServer() {
         return;
     }
 
+    saveSettings();
     m_startStopBtn->setText(QStringLiteral("停止主控"));
     m_tcpPortSpin->setEnabled(false);
     m_udpPortSpin->setEnabled(false);
@@ -520,16 +551,47 @@ QWidget* MasterWindow::createRowActionWidget(const ClientInfo& client) {
     layout->setAlignment(Qt::AlignCenter);
 
     auto* actionBtn = new QPushButton(isBlocked ? QStringLiteral("放行") : QStringLiteral("禁外网"), container);
+    actionBtn->setObjectName(QStringLiteral("RowActionBtn"));
     actionBtn->setProperty("actionType", isBlocked ? QStringLiteral("allow") : QStringLiteral("block"));
+    actionBtn->setProperty("clientKey", key);
+    actionBtn->setProperty("isBlockedState", isBlocked);
     actionBtn->setFixedSize(72, 28);
     actionBtn->setCursor(Qt::PointingHandCursor);
 
-    connect(actionBtn, &QPushButton::clicked, this, [this, key, isBlocked]() {
-        m_server.setClientBlocked(key, !isBlocked);
+    connect(actionBtn, &QPushButton::clicked, this, [this, actionBtn]() {
+        const QString k = actionBtn->property("clientKey").toString();
+        const bool curBlocked = actionBtn->property("isBlockedState").toBool();
+        m_server.setClientBlocked(k, !curBlocked);
     });
 
     layout->addWidget(actionBtn);
     return container;
+}
+
+void MasterWindow::updateRowActionWidget(int row, const ClientInfo& client) {
+    QWidget* container = m_table->cellWidget(row, 5);
+    if (!container) {
+        m_table->setCellWidget(row, 5, createRowActionWidget(client));
+        return;
+    }
+    auto* actionBtn = container->findChild<QPushButton*>(QStringLiteral("RowActionBtn"));
+    if (!actionBtn) {
+        m_table->setCellWidget(row, 5, createRowActionWidget(client));
+        return;
+    }
+    const QString key = !client.clientId.isEmpty() ? client.clientId : client.peerAddress;
+    const bool isBlocked = (client.state == NetworkState::Blocked);
+    const bool prevBlocked = actionBtn->property("isBlockedState").toBool();
+    const QString prevKey = actionBtn->property("clientKey").toString();
+
+    if (prevKey != key || prevBlocked != isBlocked) {
+        actionBtn->setProperty("clientKey", key);
+        actionBtn->setProperty("isBlockedState", isBlocked);
+        actionBtn->setText(isBlocked ? QStringLiteral("放行") : QStringLiteral("禁外网"));
+        actionBtn->setProperty("actionType", isBlocked ? QStringLiteral("allow") : QStringLiteral("block"));
+        actionBtn->style()->unpolish(actionBtn);
+        actionBtn->style()->polish(actionBtn);
+    }
 }
 
 void MasterWindow::onTableContextMenu(const QPoint& pos) {
@@ -610,32 +672,89 @@ void MasterWindow::refreshClientsTable() {
     if (m_blockMatchBtn) m_blockMatchBtn->setEnabled(hasActiveFilterMatches);
     if (m_allowMatchBtn) m_allowMatchBtn->setEnabled(hasActiveFilterMatches);
 
-    m_table->setRowCount(list.size());
+    // Incremental row sync to avoid destroying/recreating action QPushButtons on every heartbeat.
+    QSet<QString> desiredKeys;
+    for (const ClientInfo& c : list) {
+        desiredKeys.insert(!c.clientId.isEmpty() ? c.clientId : c.peerAddress);
+    }
+
+    // Remove departed rows from bottom to top
+    for (int r = m_table->rowCount() - 1; r >= 0; --r) {
+        QTableWidgetItem* it = m_table->item(r, 0);
+        const QString k = it ? it->data(Qt::UserRole).toString() : QString();
+        if (!desiredKeys.contains(k)) {
+            m_table->removeRow(r);
+        }
+    }
+
+    // Update or insert rows in sorted order
     for (int i = 0; i < list.size(); ++i) {
         const ClientInfo& c = list.at(i);
         const QString key = !c.clientId.isEmpty() ? c.clientId : c.peerAddress;
-        auto* hostItem = new QTableWidgetItem(c.hostname);
-        hostItem->setData(Qt::UserRole, key);
-        m_table->setItem(i, 0, hostItem);
 
-        const QString shortId = c.clientId.size() > 10 ? (c.clientId.left(8) + QStringLiteral("...")) : c.clientId;
-        auto* idItem = new QTableWidgetItem(shortId);
-        idItem->setToolTip(c.clientId);
-        idItem->setData(Qt::UserRole, c.clientId);
-        m_table->setItem(i, 1, idItem);
+        // Locate existing row at or after index i
+        int foundRow = -1;
+        for (int r = i; r < m_table->rowCount(); ++r) {
+            QTableWidgetItem* it = m_table->item(r, 0);
+            if (it && it->data(Qt::UserRole).toString() == key) {
+                foundRow = r;
+                break;
+            }
+        }
 
-        m_table->setItem(i, 2, new QTableWidgetItem(c.peerAddress));
-        auto* stateItem = new QTableWidgetItem(
-            c.state == NetworkState::Blocked
-                ? QStringLiteral("仅限内网 (BLOCKED)")
-                : QStringLiteral("正常联网 (OPEN)")
-        );
+        if (foundRow < 0) {
+            m_table->insertRow(i);
+            auto* hostItem = new QTableWidgetItem(c.hostname);
+            hostItem->setData(Qt::UserRole, key);
+            m_table->setItem(i, 0, hostItem);
+
+            const QString shortId = c.clientId.size() > 10 ? (c.clientId.left(8) + QStringLiteral("...")) : c.clientId;
+            auto* idItem = new QTableWidgetItem(shortId);
+            idItem->setToolTip(c.clientId);
+            idItem->setData(Qt::UserRole, c.clientId);
+            m_table->setItem(i, 1, idItem);
+
+            m_table->setItem(i, 2, new QTableWidgetItem(c.peerAddress));
+            m_table->setItem(i, 3, new QTableWidgetItem());
+            m_table->setItem(i, 4, new QTableWidgetItem());
+            m_table->setCellWidget(i, 5, createRowActionWidget(c));
+        } else if (foundRow != i) {
+            // Order shifted due to new client insertion: remove & re-insert cleanly
+            m_table->removeRow(foundRow);
+            m_table->insertRow(i);
+            auto* hostItem = new QTableWidgetItem(c.hostname);
+            hostItem->setData(Qt::UserRole, key);
+            m_table->setItem(i, 0, hostItem);
+
+            const QString shortId = c.clientId.size() > 10 ? (c.clientId.left(8) + QStringLiteral("...")) : c.clientId;
+            auto* idItem = new QTableWidgetItem(shortId);
+            idItem->setToolTip(c.clientId);
+            idItem->setData(Qt::UserRole, c.clientId);
+            m_table->setItem(i, 1, idItem);
+
+            m_table->setItem(i, 2, new QTableWidgetItem(c.peerAddress));
+            m_table->setItem(i, 3, new QTableWidgetItem());
+            m_table->setItem(i, 4, new QTableWidgetItem());
+            m_table->setCellWidget(i, 5, createRowActionWidget(c));
+        } else {
+            m_table->item(i, 0)->setText(c.hostname);
+            const QString shortId = c.clientId.size() > 10 ? (c.clientId.left(8) + QStringLiteral("...")) : c.clientId;
+            m_table->item(i, 1)->setText(shortId);
+            m_table->item(i, 1)->setToolTip(c.clientId);
+            m_table->item(i, 1)->setData(Qt::UserRole, c.clientId);
+            m_table->item(i, 2)->setText(c.peerAddress);
+        }
+
+        QTableWidgetItem* stateItem = m_table->item(i, 3);
+        stateItem->setText(c.state == NetworkState::Blocked
+            ? QStringLiteral("仅限内网 (BLOCKED)")
+            : QStringLiteral("正常联网 (OPEN)"));
         stateItem->setForeground(c.state == NetworkState::Blocked
             ? QColor(QStringLiteral("#C82D5C"))
             : QColor(QStringLiteral("#0D7F52")));
-        m_table->setItem(i, 3, stateItem);
-        m_table->setItem(i, 4, new QTableWidgetItem(c.lastSeen.toString(QStringLiteral("HH:mm:ss"))));
-        m_table->setCellWidget(i, 5, createRowActionWidget(c));
+        m_table->item(i, 4)->setText(c.lastSeen.toString(QStringLiteral("HH:mm:ss")));
+        updateRowActionWidget(i, c);
+
         if (selectedKeys.contains(key)) {
             m_table->selectRow(i);
         }

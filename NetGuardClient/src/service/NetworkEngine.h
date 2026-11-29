@@ -27,6 +27,7 @@ public:
 private:
     struct AdapterDnsBackup {
         quint32 ifIndex = 0;
+        quint32 ipv6IfIndex = 0;
         QString adapterGuid;
         QStringList ipv4Dns;
         QStringList ipv6Dns;
@@ -40,6 +41,7 @@ private:
         QString guid;
         QStringList currentIpv4Dns;
         QStringList currentIpv6Dns;
+        bool hasGateway = false;
     };
 
     QList<AdapterInfo> enumerateActiveAdapters() const;

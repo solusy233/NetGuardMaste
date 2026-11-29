@@ -19,7 +19,7 @@ namespace netguard {
 class MasterWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit MasterWindow(const AppConfig& defaults, QWidget* parent = nullptr);
+    explicit MasterWindow(const AppConfig& defaults, bool persistSettings = false, QWidget* parent = nullptr);
 
 private slots:
     void onToggleServer();
@@ -38,11 +38,14 @@ private slots:
 private:
     QIcon createMasterIcon() const;
     QWidget* createRowActionWidget(const ClientInfo& client);
+    void updateRowActionWidget(int row, const ClientInfo& client);
     void setPixmapHiDpi(QLabel* label, const QPixmap& rawPix, int logicalSize);
     void applyDynamicButtonState(QPushButton* btn, bool isCurrent);
+    void saveSettings();
     void setupUi(const AppConfig& defaults);
 
     MasterServer m_server;
+    bool m_persistSettings = false;
     QPixmap m_masterPixmap;
     QPixmap m_openPixmap;
     QPixmap m_blockedPixmap;

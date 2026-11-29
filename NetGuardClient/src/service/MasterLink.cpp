@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QSysInfo>
+#include <QUuid>
 
 namespace netguard {
 
@@ -70,6 +71,9 @@ void MasterLink::onMasterFound(const QString& host, quint16 port) {
     if (!m_running) return;
     qInfo() << "Connecting to master" << host << ":" << port;
     m_currentHost = host;
+    if (m_discovery->discoveredTimeOffsetSec() != 0 && m_timeOffsetSec == 0) {
+        m_timeOffsetSec = m_discovery->discoveredTimeOffsetSec();
+    }
     m_handshakeVerified = false;
     m_handshakeTimer.stop();
     m_frameBuffer = FrameBuffer{};
@@ -82,19 +86,28 @@ void MasterLink::onDiscoveryFailed() {
     scheduleReconnect();
 }
 
-void MasterLink::onSocketConnected() {
-    m_handshakeVerified = false;
-    m_handshakeTimer.start();
-
+void MasterLink::sendHello() {
     const QJsonObject helloPayload{
         {QStringLiteral("client_id"), machineClientId()},
         {QStringLiteral("hostname"), QSysInfo::machineHostName()},
         {QStringLiteral("state"), networkStateToString(m_stateMachine->state())},
         {QStringLiteral("lease_sec"), m_config.leaseTimeoutSec}
     };
-    const ControlMessage msg = ControlMessage::createSigned(QStringLiteral("HELLO"), helloPayload, m_config.pskHmac);
+    ControlMessage msg;
+    msg.type = QStringLiteral("HELLO");
+    msg.ts = localClockNowSec() + m_timeOffsetSec;
+    msg.nonce = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    msg.payload = helloPayload;
+    msg.sig = Crypto::computeHmacHex(m_config.pskHmac, msg.type, msg.ts, msg.nonce, msg.payload);
+    m_lastHelloNonce = msg.nonce;
     m_socket.write(msg.toFramedBytes());
     m_socket.flush();
+}
+
+void MasterLink::onSocketConnected() {
+    m_handshakeVerified = false;
+    m_handshakeTimer.start();
+    sendHello();
 }
 
 void MasterLink::fallbackToDiscovery() {
@@ -163,12 +176,28 @@ void MasterLink::onSocketReadyRead() {
 }
 
 void MasterLink::handleIncomingMessage(const ControlMessage& msg) {
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
-    if (!Crypto::isTimestampValid(msg.ts, now, 30)) {
+    const qint64 localNow = localClockNowSec();
+    const qint64 syncedNow = localNow + m_timeOffsetSec;
+
+    if (msg.type == QLatin1String("TIME_SYNC")) {
+        const QString replyTo = msg.payload.value(QStringLiteral("reply_to_nonce")).toString();
+        if (!m_lastHelloNonce.isEmpty() &&
+            replyTo == m_lastHelloNonce &&
+            m_replayGuard.checkAndRecord(msg.nonce, localNow) &&
+            Crypto::verifyHmacHex(m_config.pskHmac, msg.type, msg.ts, msg.nonce, msg.payload, msg.sig)) {
+            const qint64 masterTs = msg.payload.value(QStringLiteral("master_ts")).toInteger(msg.ts);
+            m_timeOffsetSec = masterTs - localNow;
+            qInfo() << "Synchronized clock offset with Master:" << m_timeOffsetSec << "s";
+            sendHello();
+        }
+        return;
+    }
+
+    if (!Crypto::isTimestampValid(msg.ts, syncedNow, 30)) {
         qWarning() << "Rejected message with stale timestamp:" << msg.type;
         return;
     }
-    if (!m_replayGuard.checkAndRecord(msg.nonce, now)) {
+    if (!m_replayGuard.checkAndRecord(msg.nonce, localNow)) {
         qWarning() << "Rejected replayed nonce for message:" << msg.type;
         return;
     }
@@ -236,8 +265,17 @@ void MasterLink::scheduleReconnect() {
 
 void MasterLink::sendSignedMessage(const QString& type, const QJsonObject& payload) {
     if (!isConnected()) return;
-    const ControlMessage msg = ControlMessage::createSigned(type, payload, m_config.pskHmac);
+    ControlMessage msg;
+    msg.type = type;
+    msg.ts = localClockNowSec() + m_timeOffsetSec;
+    msg.nonce = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    msg.payload = payload;
+    msg.sig = Crypto::computeHmacHex(m_config.pskHmac, msg.type, msg.ts, msg.nonce, msg.payload);
     m_socket.write(msg.toFramedBytes());
+}
+
+qint64 MasterLink::localClockNowSec() const {
+    return QDateTime::currentSecsSinceEpoch() + m_simulatedClockSkewSec;
 }
 
 QString MasterLink::machineClientId() const {

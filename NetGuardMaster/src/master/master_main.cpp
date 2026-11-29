@@ -16,7 +16,7 @@ int main(int argc, char* argv[]) {
     bool ok = false;
     const netguard::AppConfig defaults = netguard::AppConfig::loadFromFile(configPath, &ok);
 
-    netguard::MasterWindow window(defaults);
+    netguard::MasterWindow window(defaults, true);
     window.show();
     return app.exec();
 }

@@ -13,6 +13,34 @@
 
 #include <cstdio>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+namespace {
+#ifdef Q_OS_WIN
+class SingleInstanceGuard {
+public:
+    explicit SingleInstanceGuard(const wchar_t* name) {
+        m_handle = CreateMutexW(nullptr, FALSE, name);
+        if (m_handle && GetLastError() == ERROR_ALREADY_EXISTS) {
+            m_alreadyRunning = true;
+        }
+    }
+    ~SingleInstanceGuard() {
+        if (m_handle) {
+            CloseHandle(m_handle);
+        }
+    }
+    bool isAlreadyRunning() const { return m_alreadyRunning; }
+
+private:
+    HANDLE m_handle = nullptr;
+    bool m_alreadyRunning = false;
+};
+#endif
+} // namespace
+
 int main(int argc, char* argv[]) {
     bool isService = false;
     bool isUi = false;
@@ -98,6 +126,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (isService) {
+#ifdef Q_OS_WIN
+        SingleInstanceGuard svcGuard(L"Local\\NetGuardClientServiceInstance");
+        if (svcGuard.isAlreadyRunning()) {
+            std::fprintf(stderr, "NetGuardClient service is already running.\n");
+            return 0;
+        }
+#endif
         bool loaded = false;
         netguard::AppConfig config = netguard::AppConfig::loadFromFile(configPath, &loaded);
         if (!masterIpOverride.isEmpty()) config.staticMasterHost = masterIpOverride;
@@ -109,6 +144,17 @@ int main(int argc, char* argv[]) {
 
     // Default or --ui: run desktop status GUI
     Q_UNUSED(isUi);
+#ifdef Q_OS_WIN
+    SingleInstanceGuard uiGuard(L"Local\\NetGuardClientUiInstance");
+    if (uiGuard.isAlreadyRunning()) {
+        HWND existing = FindWindowW(nullptr, L"安阳市第二中学 微机室网络助手 // NetGuard");
+        if (existing) {
+            ShowWindow(existing, SW_RESTORE);
+            SetForegroundWindow(existing);
+        }
+        return 0;
+    }
+#endif
     QApplication app(argc, argv);
     QApplication::setQuitOnLastWindowClosed(false);
 

@@ -19,6 +19,7 @@ public:
     void stopDiscovery();
     void setCachedHost(const QString& host) { m_cachedHost = host; }
     QString cachedHost() const { return m_cachedHost; }
+    qint64 discoveredTimeOffsetSec() const { return m_timeOffsetSec; }
     void markHostHandshakeFailed(const QString& host);
 
     static bool probeMasterByIp(const QString& ip,
@@ -44,6 +45,8 @@ private:
 
     AppConfig m_config;
     QString m_cachedHost;
+    QString m_lastDiscoverNonce;
+    qint64 m_timeOffsetSec = 0;
     QHash<QString, qint64> m_failedHostsUntil;
     QUdpSocket m_udpSocket;
     QTimer m_broadcastTimer;

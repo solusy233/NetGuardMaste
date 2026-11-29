@@ -224,10 +224,25 @@ void MasterServer::onClientDisconnected(QTcpSocket* sock) {
 
 void MasterServer::handleClientMessage(QTcpSocket* sock, const ControlMessage& msg) {
     const qint64 now = QDateTime::currentSecsSinceEpoch();
-    if (!Crypto::isTimestampValid(msg.ts, now, 30) ||
-        !m_replayGuard.checkAndRecord(msg.nonce, now) ||
+    if (!m_replayGuard.checkAndRecord(msg.nonce, now) ||
         !Crypto::verifyHmacHex(m_psk, msg.type, msg.ts, msg.nonce, msg.payload, msg.sig)) {
         emit logMessage(QStringLiteral("拒绝未通过验签/防重放的消息：%1").arg(msg.type));
+        return;
+    }
+
+    if (!Crypto::isTimestampValid(msg.ts, now, 30)) {
+        if (msg.type == QLatin1String("HELLO")) {
+            const QJsonObject syncPayload{
+                {QStringLiteral("reply_to_nonce"), msg.nonce},
+                {QStringLiteral("master_ts"), now}
+            };
+            sendToClient(sock, QStringLiteral("TIME_SYNC"), syncPayload);
+            emit logMessage(QStringLiteral("学生机时钟偏差超过 30 秒，已发送校时挑战 (%1)")
+                            .arg(m_sessions.contains(sock) ? m_sessions.value(sock).info.peerAddress : QString()),
+                            MasterLogLevel::Info);
+        } else {
+            emit logMessage(QStringLiteral("拒绝时间偏差超过 30 秒的报文：%1").arg(msg.type));
+        }
         return;
     }
 
@@ -279,17 +294,19 @@ void MasterServer::onUdpReadyRead() {
             continue;
         }
         const qint64 now = QDateTime::currentSecsSinceEpoch();
-        if (!Crypto::isTimestampValid(msg.ts, now, 30) ||
-            !m_replayGuard.checkAndRecord(msg.nonce, now) ||
+        if (!m_replayGuard.checkAndRecord(msg.nonce, now) ||
             !Crypto::verifyHmacHex(m_psk, msg.type, msg.ts, msg.nonce, msg.payload, msg.sig)) {
             continue;
         }
-
+        // Allow DISCOVER even with clock skew since reply_to_nonce binds response to fresh client challenge.
         if (msg.type == QLatin1String("DISCOVER")) {
-            // Strictly only include service port in payload; client reads IP from UDP source header.
+            // Strictly only include service port (plus challenge nonce echo); client reads IP from UDP source header.
             const ControlMessage reply = ControlMessage::createSigned(
                 QStringLiteral("BEACON_REPLY"),
-                QJsonObject{{QStringLiteral("port"), static_cast<int>(m_tcpServer.serverPort())}},
+                QJsonObject{
+                    {QStringLiteral("port"), static_cast<int>(m_tcpServer.serverPort())},
+                    {QStringLiteral("reply_to_nonce"), msg.nonce}
+                },
                 m_psk
             );
             m_udpSocket.writeDatagram(reply.toJsonBytes(), sender, senderPort);

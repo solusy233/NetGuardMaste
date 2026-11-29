@@ -97,6 +97,7 @@ void DiscoveryClient::startTier2Broadcast() {
         QJsonObject{{QStringLiteral("client_host"), QHostInfo::localHostName()}},
         m_config.pskHmac
     );
+    m_lastDiscoverNonce = probe.nonce;
     const QByteArray bytes = probe.toJsonBytes();
 
     // Send to global broadcast, loopback (same-PC master), and every active IPv4 subnet broadcast.
@@ -136,11 +137,16 @@ void DiscoveryClient::onUdpReadyRead() {
             continue;
         }
         const qint64 now = QDateTime::currentSecsSinceEpoch();
-        if (!Crypto::isTimestampValid(msg.ts, now, 30) ||
+        const QString replyNonce = msg.payload.value(QStringLiteral("reply_to_nonce")).toString();
+        const bool challengeMatched = !m_lastDiscoverNonce.isEmpty() && (replyNonce == m_lastDiscoverNonce);
+        if ((!Crypto::isTimestampValid(msg.ts, now, 30) && !challengeMatched) ||
             !m_replayGuard.checkAndRecord(msg.nonce, now) ||
             !Crypto::verifyHmacHex(m_config.pskHmac, msg.type, msg.ts, msg.nonce, msg.payload, msg.sig)) {
             qWarning() << "Rejected untrusted UDP discovery beacon from" << senderAddr.toString();
             continue;
+        }
+        if (challengeMatched) {
+            m_timeOffsetSec = msg.ts - now;
         }
 
         const int port = msg.payload.value(QStringLiteral("port")).toInt(m_config.masterPort);

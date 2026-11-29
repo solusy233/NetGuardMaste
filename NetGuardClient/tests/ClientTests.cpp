@@ -48,6 +48,7 @@ private slots:
     void testStateMachineFailOpenAndLease();
     void testMasterLinkEndToEnd();
     void testFakeTcpAcceptFallsBackToUdpDiscovery();
+    void testClockDriftChallengeSync();
     void testProbeMasterByIp();
     void testIpcServerAndClient();
     void testUiRendersYunoAssets();
@@ -250,6 +251,87 @@ void ClientTests::testFakeTcpAcceptFallsBackToUdpDiscovery() {
     QVERIFY(QTest::qWaitFor([&]() { return connSpy.count() == 1 && link.isConnected(); }, 2000));
     QCOMPARE(connSpy.first().first().toBool(), true);
 
+    link.stop();
+}
+
+void ClientTests::testClockDriftChallengeSync() {
+    QTcpServer mockMaster;
+    QVERIFY(mockMaster.listen(QHostAddress::LocalHost, 0));
+
+    const QString psk = QStringLiteral("clock-sync-psk");
+    AppConfig cfg;
+    cfg.staticMasterHost = QStringLiteral("127.0.0.1");
+    cfg.masterPort = mockMaster.serverPort();
+    cfg.pskHmac = psk;
+
+    MockNetworkEngine engine;
+    StateMachine sm(&engine, 60, 1000);
+    sm.initializeOpen();
+
+    MasterLink link(cfg, &sm);
+    // Simulate a dead CMOS clock 1 hour behind Master
+    link.setSimulatedClockSkewSec(-3600);
+    link.start();
+
+    QList<QTcpSocket*> candidates;
+    QTcpSocket* serverSock = nullptr;
+    QVERIFY(QTest::qWaitFor([&]() {
+        while (mockMaster.hasPendingConnections()) {
+            candidates.append(mockMaster.nextPendingConnection());
+        }
+        for (QTcpSocket* cand : candidates) {
+            if (cand->bytesAvailable() > 0) {
+                serverSock = cand;
+                return true;
+            }
+        }
+        return false;
+    }, 4000));
+    QVERIFY(serverSock != nullptr);
+
+    // 1. Read drifted HELLO (ts ~ -3600s) and respond with TIME_SYNC challenge
+    FrameBuffer fb;
+    fb.append(serverSock->readAll());
+    QByteArray frame;
+    QVERIFY(fb.nextFrame(&frame));
+    ControlMessage staleHello;
+    QVERIFY(ControlMessage::fromJsonBytes(frame, &staleHello));
+    QCOMPARE(staleHello.type, QStringLiteral("HELLO"));
+
+    const qint64 realNow = QDateTime::currentSecsSinceEpoch();
+    QVERIFY(!Crypto::isTimestampValid(staleHello.ts, realNow, 30));
+
+    const ControlMessage syncMsg = ControlMessage::createSigned(
+        QStringLiteral("TIME_SYNC"),
+        QJsonObject{
+            {QStringLiteral("reply_to_nonce"), staleHello.nonce},
+            {QStringLiteral("master_ts"), realNow}
+        },
+        psk
+    );
+    serverSock->write(syncMsg.toFramedBytes());
+    serverSock->flush();
+
+    // 2. Client should re-send HELLO with synchronized timestamp within 30s of realNow
+    QVERIFY(QTest::qWaitFor([&]() {
+        if (serverSock->bytesAvailable() > 0) fb.append(serverSock->readAll());
+        return fb.nextFrame(&frame);
+    }, 3000));
+    ControlMessage syncedHello;
+    QVERIFY(ControlMessage::fromJsonBytes(frame, &syncedHello));
+    QCOMPARE(syncedHello.type, QStringLiteral("HELLO"));
+    QVERIFY(Crypto::isTimestampValid(syncedHello.ts, QDateTime::currentSecsSinceEpoch(), 30));
+
+    // 3. Master replies with HELLO BLOCKED -> Client verifies and applies BLOCKED
+    const ControlMessage helloAck = ControlMessage::createSigned(
+        QStringLiteral("HELLO"),
+        QJsonObject{{QStringLiteral("state"), QStringLiteral("BLOCKED")}, {QStringLiteral("lease_sec"), 60}},
+        psk
+    );
+    serverSock->write(helloAck.toFramedBytes());
+    serverSock->flush();
+
+    QVERIFY(QTest::qWaitFor([&]() { return link.isConnected() && sm.state() == NetworkState::Blocked; }, 2000));
     link.stop();
 }
 

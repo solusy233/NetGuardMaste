@@ -30,6 +30,7 @@ compile_commands.json
 
 # Logs & temporary files
 *.log
+*.ini
 testlog.txt
 *.tmp
 .DS_Store
