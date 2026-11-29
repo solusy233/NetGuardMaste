@@ -72,12 +72,12 @@ QList<WinNetworkEngine::AdapterInfo> WinNetworkEngine::enumerateActiveAdapters()
             if (!sa) continue;
             if (sa->sa_family == AF_INET) {
                 const auto* sin = reinterpret_cast<const sockaddr_in*>(sa);
-                if (inet_ntop(AF_INET, &sin->sin_addr, addrBuf, sizeof(addrBuf))) {
+                if (inet_ntop(AF_INET, const_cast<void*>(static_cast<const void*>(&sin->sin_addr)), addrBuf, sizeof(addrBuf))) {
                     info.currentIpv4Dns.append(QString::fromLatin1(addrBuf));
                 }
             } else if (sa->sa_family == AF_INET6) {
                 const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(sa);
-                if (inet_ntop(AF_INET6, &sin6->sin6_addr, addrBuf, sizeof(addrBuf))) {
+                if (inet_ntop(AF_INET6, const_cast<void*>(static_cast<const void*>(&sin6->sin6_addr)), addrBuf, sizeof(addrBuf))) {
                     info.currentIpv6Dns.append(QString::fromLatin1(addrBuf));
                 }
             }
