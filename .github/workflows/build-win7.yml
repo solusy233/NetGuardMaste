@@ -138,57 +138,62 @@ jobs:
       - name: Package Portable Win7 x64 Bundles
         shell: pwsh
         run: |
-          $env:PATH = "$env:QT_BIN;$env:MINGW_BIN;$env:PATH"
-          $qmake = Join-Path $env:QT_BIN "qmake.exe"
-          $qtPlugins = (& $qmake -query QT_INSTALL_PLUGINS).Trim()
-          Write-Host "Initial QT_INSTALL_PLUGINS=$qtPlugins"
-          if (-not $qtPlugins -or -not (Test-Path (Join-Path $qtPlugins "platforms\qwindows.dll"))) {
-            $qtConf = Join-Path $env:QT_BIN "qt.conf"
-            Write-Host "Writing $qtConf with Prefix=.."
-            Set-Content -Path $qtConf -Value "[Paths]`r`nPrefix=.." -Encoding ascii
-            $qtPlugins = (& $qmake -query QT_INSTALL_PLUGINS).Trim()
-            Write-Host "Updated QT_INSTALL_PLUGINS=$qtPlugins"
-          }
-
-          $windeployqt = Join-Path $env:QT_BIN "windeployqt.exe"
           $objdump = Join-Path $env:MINGW_BIN "objdump.exe"
 
-          New-Item -ItemType Directory -Force -Path "dist\NetGuardClient-Win7-x64" | Out-Null
-          New-Item -ItemType Directory -Force -Path "dist\NetGuardMaster-Win7-x64" | Out-Null
+          $qtDlls = @("Qt5Core.dll", "Qt5Gui.dll", "Qt5Network.dll", "Qt5Widgets.dll")
+          $mingwDlls = @("libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
+          $pluginFiles = @(
+            @{ SubDir = "platforms"; File = "qwindows.dll" },
+            @{ SubDir = "styles"; File = "qwindowsvistastyle.dll" },
+            @{ SubDir = "bearer"; File = "qgenericbearer.dll" },
+            @{ SubDir = "imageformats"; File = "qico.dll" },
+            @{ SubDir = "imageformats"; File = "qjpeg.dll" },
+            @{ SubDir = "imageformats"; File = "qgif.dll" },
+            @{ SubDir = "imageformats"; File = "qwebp.dll" }
+          )
 
-          Copy-Item "build-client\NetGuardClient.exe" "dist\NetGuardClient-Win7-x64\" -Force
-          Copy-Item "build-master\NetGuardMaster.exe" "dist\NetGuardMaster-Win7-x64\" -Force
+          $targets = @(
+            @{ Name = "NetGuardClient-Win7-x64"; Exe = "build-client\NetGuardClient.exe" },
+            @{ Name = "NetGuardMaster-Win7-x64"; Exe = "build-master\NetGuardMaster.exe" }
+          )
 
-          foreach ($exe in @("dist\NetGuardClient-Win7-x64\NetGuardClient.exe", "dist\NetGuardMaster-Win7-x64\NetGuardMaster.exe")) {
-            $deployOut = & $windeployqt --verbose 2 --release --no-translations --no-opengl-sw --no-system-d3d-compiler --no-compiler-runtime $exe 2>&1
-            $deployOut | Out-Host
-            if ($LASTEXITCODE -ne 0) {
-              $msg = ($deployOut | Select-Object -Last 25) -join " | "
-              Write-Host "::error::windeployqt failed for ${exe}: $msg"
-              exit $LASTEXITCODE
-            }
-          }
+          foreach ($t in $targets) {
+            $outDir = Join-Path "dist" $t.Name
+            New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+            Copy-Item $t.Exe $outDir -Force
 
-          $runtimeDlls = @("libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
-          foreach ($dll in $runtimeDlls) {
-            $src = Join-Path $env:MINGW_BIN $dll
-            if (-not (Test-Path $src)) {
+            foreach ($dll in $qtDlls) {
               $src = Join-Path $env:QT_BIN $dll
+              if (-not (Test-Path $src)) { Write-Host "::error::Missing $src"; exit 1 }
+              Copy-Item $src $outDir -Force
             }
-            if (Test-Path $src) {
-              Copy-Item $src "dist\NetGuardClient-Win7-x64\" -Force
-              Copy-Item $src "dist\NetGuardMaster-Win7-x64\" -Force
+            foreach ($dll in $mingwDlls) {
+              $src = Join-Path $env:MINGW_BIN $dll
+              if (-not (Test-Path $src)) { $src = Join-Path $env:QT_BIN $dll }
+              if (-not (Test-Path $src)) { Write-Host "::error::Missing $dll"; exit 1 }
+              Copy-Item $src $outDir -Force
             }
+            foreach ($p in $pluginFiles) {
+              $src = Join-Path $env:QT_ROOT ("plugins\" + $p.SubDir + "\" + $p.File)
+              if (-not (Test-Path $src)) { Write-Host "::error::Missing plugin $src"; exit 1 }
+              $dstDir = Join-Path $outDir $p.SubDir
+              New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
+              Copy-Item $src $dstDir -Force
+            }
+
+            $allBinaries = Get-ChildItem -Path $outDir -Recurse -Include *.exe,*.dll
+            foreach ($bin in $allBinaries) {
+              $imports = (& $objdump -p $bin.FullName | Select-String "DLL Name:") -join "`n"
+              if ($LASTEXITCODE -ne 0) { Write-Host "::error::objdump failed on $($bin.Name)"; exit 1 }
+              if ($imports -match "Qt6|Qt5.*d\.dll|api-ms-win-core-synch-l1-2-0|api-ms-win-crt") {
+                Write-Host "::error::Incompatible Win7 import detected in $($bin.Name): $imports"
+                exit 1
+              }
+            }
+
+            Write-Host "=== Verified $($t.Name) Win7 x64 bundle ($($allBinaries.Count) binaries) ==="
+            Compress-Archive -Path "$outDir\*" -DestinationPath "dist\$($t.Name).zip" -Force
           }
-
-          Write-Host "=== Verifying Win7 DLL imports (no WaitOnAddress / Qt6) ==="
-          & $objdump -p "dist\NetGuardClient-Win7-x64\NetGuardClient.exe" | Select-String "DLL Name:"
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error::objdump failed on NetGuardClient.exe"; exit $LASTEXITCODE }
-          & $objdump -p "dist\NetGuardClient-Win7-x64\Qt5Core.dll" | Select-String "DLL Name:"
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error::objdump failed on Qt5Core.dll"; exit $LASTEXITCODE }
-
-          Compress-Archive -Path "dist\NetGuardClient-Win7-x64\*" -DestinationPath "dist\NetGuardClient-Win7-x64.zip" -Force
-          Compress-Archive -Path "dist\NetGuardMaster-Win7-x64\*" -DestinationPath "dist\NetGuardMaster-Win7-x64.zip" -Force
           $global:LASTEXITCODE = 0
 
       - name: Upload Win7 x64 Build Artifacts
