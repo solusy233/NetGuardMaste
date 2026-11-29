@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/">
+        <file>assets/yuno_open.png</file>
+        <file>assets/yuno_blocked.png</file>
+    </qresource>
+</RCC>

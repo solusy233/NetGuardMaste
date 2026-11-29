@@ -1,0 +1,36 @@
+# Build directories & artifacts
+build/
+**/build/
+cmake-build-*/
+.qt/
+
+# Compiled binaries & Qt deployment outputs
+*.exe
+*.dll
+*.lib
+*.a
+*.so
+*.dylib
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.moc
+*_autogen/
+qrc_*.cpp
+
+# IDE & editor files
+.vscode/
+.vs/
+.idea/
+*.user
+CMakeUserPresets.json
+compile_commands.json
+
+# Logs & temporary files
+*.log
+testlog.txt
+*.tmp
+.DS_Store
+Thumbs.db
